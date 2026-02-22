@@ -8,164 +8,175 @@ import { Group } from '@/types/group';
  * Hook for managing groups with Supabase persistence and real-time sync.
  */
 export function useGroups() {
-    const [groups, setGroups] = useState<Group[]>([]);
-    const [loading, setLoading] = useState(true);
+  const [groups, setGroups] = useState<Group[]>([]);
+  const [loading, setLoading] = useState(true);
 
-    const fetchGroups = useCallback(async () => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
+  const fetchGroups = useCallback(async () => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) {
+        setGroups([]);
+        return;
+      }
 
-            // Get groups where user is a member
-            const { data: memberData, error: memberError } = await supabase
-                .from('group_members')
-                .select('group_id')
-                .eq('user_id', user.id);
+      // Get groups where user is a member
+      const { data: memberData, error: memberError } = await supabase
+        .from('group_members')
+        .select('group_id')
+        .eq('user_id', user.id);
 
-            if (memberError) throw memberError;
-            if (!memberData || memberData.length === 0) {
-                setGroups([]);
-                return;
-            }
+      if (memberError) throw memberError;
+      if (!memberData || memberData.length === 0) {
+        setGroups([]);
+        return;
+      }
 
-            const groupIds = memberData.map((m) => m.group_id);
+      const groupIds = memberData.map((member) => member.group_id);
 
-            const { data: groupsData, error: groupsError } = await supabase
-                .from('groups')
-                .select('*')
-                .in('id', groupIds)
-                .order('created_at', { ascending: false });
+      const { data: groupsData, error: groupsError } = await supabase
+        .from('groups')
+        .select('*')
+        .in('id', groupIds)
+        .order('created_at', { ascending: false });
 
-            if (groupsError) throw groupsError;
+      if (groupsError) throw groupsError;
 
-            // Get member counts
-            const groupsWithCounts: Group[] = await Promise.all(
-                (groupsData ?? []).map(async (g) => {
-                    const { count } = await supabase
-                        .from('group_members')
-                        .select('*', { count: 'exact', head: true })
-                        .eq('group_id', g.id);
+      const groupsWithCounts: Group[] = await Promise.all(
+        (groupsData ?? []).map(async (group) => {
+          const { count } = await supabase
+            .from('group_members')
+            .select('*', { count: 'exact', head: true })
+            .eq('group_id', group.id);
 
-                    return {
-                        id: g.id,
-                        name: g.name,
-                        inviteCode: g.invite_code,
-                        createdBy: g.created_by,
-                        memberCount: count ?? 1,
-                        createdAt: new Date(g.created_at).getTime(),
-                    };
-                })
-            );
+          return {
+            id: group.id,
+            name: group.name,
+            inviteCode: group.invite_code,
+            createdBy: group.created_by,
+            memberCount: count ?? 1,
+            createdAt: new Date(group.created_at).getTime(),
+          };
+        })
+      );
 
-            setGroups(groupsWithCounts);
-        } catch (error) {
-            console.error('Error fetching groups:', error);
-        } finally {
-            setLoading(false);
-        }
-    }, []);
+      setGroups(groupsWithCounts);
+    } catch (error) {
+      console.error('Error fetching groups:', error);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
 
-    // Create a new group
-    const createGroup = useCallback(async (name: string) => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
+  // Create a new collaborative list (group)
+  const createGroup = useCallback(async (name: string) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return null;
 
-            // Insert group
-            const { data, error } = await supabase
-                .from('groups')
-                .insert({ name, created_by: user.id })
-                .select()
-                .single();
+      const { data, error } = await supabase
+        .from('groups')
+        .insert({ name, created_by: user.id })
+        .select()
+        .single();
 
-            if (error) throw error;
+      if (error) throw error;
 
-            // Add creator as owner
-            const { error: memberError } = await supabase
-                .from('group_members')
-                .insert({ group_id: data.id, user_id: user.id, role: 'owner' });
+      const { error: memberError } = await supabase
+        .from('group_members')
+        .insert({ group_id: data.id, user_id: user.id, role: 'owner' });
 
-            if (memberError) throw memberError;
+      if (memberError) throw memberError;
 
-            await fetchGroups();
-            return data.invite_code as string;
-        } catch (error) {
-            console.error('Error creating group:', error);
-            Alert.alert('Error', 'No se pudo crear el grupo.');
-            return null;
-        }
-    }, [fetchGroups]);
+      await fetchGroups();
 
-    // Join a group by invite code
-    const joinGroup = useCallback(async (code: string) => {
-        try {
-            const { data, error } = await supabase.rpc('join_group_by_code', {
-                code: code.trim().toLowerCase(),
-            });
+      return {
+        groupId: data.id as string,
+        inviteCode: data.invite_code as string,
+      };
+    } catch (error) {
+      console.error('Error creating group:', error);
+      Alert.alert('Error', 'No se pudo crear la lista colaborativa.');
+      return null;
+    }
+  }, [fetchGroups]);
 
-            if (error) throw error;
+  // Join by invitation code
+  const joinGroup = useCallback(async (code: string) => {
+    try {
+      const normalizedCode = code.trim().toLowerCase();
 
-            await fetchGroups();
-            return true;
-        } catch (error: any) {
-            console.error('Error joining group:', error);
-            const msg = error.message?.includes('no válido')
-                ? 'El código de invitación no es válido.'
-                : 'No se pudo unir al grupo.';
-            Alert.alert('Error', msg);
-            return false;
-        }
-    }, [fetchGroups]);
+      const { error } = await supabase.rpc('join_group_by_code', {
+        code: normalizedCode,
+      });
 
-    // Leave a group
-    const leaveGroup = useCallback(async (groupId: string) => {
-        try {
-            const { data: { user } } = await supabase.auth.getUser();
-            if (!user) return;
+      if (error) throw error;
 
-            const { error } = await supabase
-                .from('group_members')
-                .delete()
-                .eq('group_id', groupId)
-                .eq('user_id', user.id);
+      const { data: joinedGroup } = await supabase
+        .from('groups')
+        .select('id')
+        .eq('invite_code', normalizedCode)
+        .single();
 
-            if (error) throw error;
-            await fetchGroups();
-        } catch (error) {
-            console.error('Error leaving group:', error);
-            Alert.alert('Error', 'No se pudo salir del grupo.');
-        }
-    }, [fetchGroups]);
+      await fetchGroups();
+      return (joinedGroup?.id as string | undefined) ?? null;
+    } catch (error: any) {
+      console.error('Error joining group:', error);
+      const message = error.message?.includes('no válido')
+        ? 'El código de invitación no es válido.'
+        : 'No se pudo unir a la lista.';
+      Alert.alert('Error', message);
+      return null;
+    }
+  }, [fetchGroups]);
 
-    // Real-time subscription
-    useEffect(() => {
-        fetchGroups();
+  const leaveGroup = useCallback(async (groupId: string) => {
+    try {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return;
 
-        const channel = supabase
-            .channel('groups-changes')
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'group_members' },
-                () => fetchGroups()
-            )
-            .on(
-                'postgres_changes',
-                { event: '*', schema: 'public', table: 'groups' },
-                () => fetchGroups()
-            )
-            .subscribe();
+      const { error } = await supabase
+        .from('group_members')
+        .delete()
+        .eq('group_id', groupId)
+        .eq('user_id', user.id);
 
-        return () => {
-            supabase.removeChannel(channel);
-        };
-    }, [fetchGroups]);
+      if (error) throw error;
 
-    return {
-        groups,
-        loading,
-        createGroup,
-        joinGroup,
-        leaveGroup,
-        refresh: fetchGroups,
+      await fetchGroups();
+    } catch (error) {
+      console.error('Error leaving group:', error);
+      Alert.alert('Error', 'No se pudo salir de la lista.');
+    }
+  }, [fetchGroups]);
+
+  useEffect(() => {
+    fetchGroups();
+
+    const channel = supabase
+      .channel('groups-changes')
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'group_members' },
+        () => fetchGroups()
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'groups' },
+        () => fetchGroups()
+      )
+      .subscribe();
+
+    return () => {
+      supabase.removeChannel(channel);
     };
+  }, [fetchGroups]);
+
+  return {
+    groups,
+    loading,
+    createGroup,
+    joinGroup,
+    leaveGroup,
+    refresh: fetchGroups,
+  };
 }

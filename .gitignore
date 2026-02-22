@@ -30,6 +30,9 @@ yarn-error.*
 .DS_Store
 *.pem
 
+# skill files
+.agents*
+
 # local env files
 .env*.local
 .env*

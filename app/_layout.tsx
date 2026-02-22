@@ -46,6 +46,7 @@ export default function RootLayout() {
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
         <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="group/[id]" />
       </Stack>
       <StatusBar style="dark" />
     </ThemeProvider>

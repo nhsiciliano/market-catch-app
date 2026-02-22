@@ -54,7 +54,7 @@ export default function ListsScreen() {
   const handleDelete = (id: string) => {
     Alert.alert(
       'Eliminar producto',
-      '¿Estás seguro de que quieres eliminar este producto?',
+      '¿Estas seguro de que quieres eliminar este producto?',
       [
         { text: 'Cancelar', style: 'cancel' },
         {
@@ -72,7 +72,7 @@ export default function ListsScreen() {
   }));
 
   return (
-    <View style={[styles.container, { paddingTop: insets.top }]}>
+    <View style={[styles.container, { paddingTop: insets.top }]}> 
       {/* Header */}
       <Animated.View entering={FadeInDown.duration(400)} style={styles.header}>
         <View style={styles.headerLeft}>
@@ -86,7 +86,10 @@ export default function ListsScreen() {
             <Text style={styles.headerSubtitle}>{userEmail ?? 'Mi lista'}</Text>
           </View>
         </View>
-        <Pressable style={styles.shareButton}>
+        <Pressable
+          style={styles.shareButton}
+          onPress={() => Alert.alert('Colaboracion', 'Comparte codigos desde la pestana Grupos.')}
+        >
           <Text style={styles.shareIcon}>📤</Text>
         </Pressable>
       </Animated.View>
@@ -132,7 +135,7 @@ export default function ListsScreen() {
             {activeTab === 'pendientes' ? 'Por comprar' : 'Comprados'}
           </Text>
           <Text style={styles.sectionCount}>
-            {currentItems.length} {currentItems.length === 1 ? 'ÍTEM' : 'ÍTEMS'}
+            {currentItems.length} {currentItems.length === 1 ? 'ITEM' : 'ITEMS'}
           </Text>
         </View>
       )}
@@ -164,13 +167,13 @@ export default function ListsScreen() {
                 <Text style={styles.emptyIcon}>🛒</Text>
                 <Text style={styles.emptyTitle}>No hay productos pendientes</Text>
                 <Text style={styles.emptySubtitle}>
-                  Toca el botón + para agregar productos a tu lista
+                  Toca el boton + para agregar productos a tu lista
                 </Text>
               </>
             ) : (
               <>
                 <Text style={styles.emptyIcon}>✅</Text>
-                <Text style={styles.emptyTitle}>Tu canasta está vacía</Text>
+                <Text style={styles.emptyTitle}>Tu canasta esta vacia</Text>
                 <Text style={styles.emptySubtitle}>
                   Toca un producto pendiente para moverlo a tu canasta
                 </Text>
