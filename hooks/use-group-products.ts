@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Alert } from 'react-native';
 
 import { supabase } from '@/constants/supabase';
-import { Product } from '@/types/product';
+import { Product, ProductDraft } from '@/types/product';
 
 /**
  * Hook for managing collaborative products scoped to a group.
@@ -45,7 +45,7 @@ export function useGroupProducts(groupId: string) {
   }, [groupId]);
 
   const addProduct = useCallback(
-    async (data: Omit<Product, 'id' | 'inCart' | 'createdAt'>) => {
+    async (data: ProductDraft) => {
       try {
         if (!groupId) return;
 
@@ -96,6 +96,49 @@ export function useGroupProducts(groupId: string) {
       console.error('Error toggling group product:', error);
     }
   }, [groupId, products]);
+
+  const updateProduct = useCallback(
+    async (id: string, data: ProductDraft) => {
+      if (!groupId) return;
+
+      const previous = products;
+
+      setProducts((prev) =>
+        prev.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                name: data.name,
+                quantity: data.quantity,
+                category: data.category,
+                note: data.note,
+              }
+            : item
+        )
+      );
+
+      try {
+        const { error } = await supabase
+          .from('products')
+          .update({
+            name: data.name,
+            quantity: data.quantity || null,
+            category: data.category || null,
+            note: data.note || null,
+          })
+          .eq('id', id)
+          .eq('group_id', groupId)
+          .eq('in_cart', false);
+
+        if (error) throw error;
+      } catch (error) {
+        setProducts(previous);
+        console.error('Error updating group product:', error);
+        Alert.alert('Error', 'No se pudo actualizar el producto.');
+      }
+    },
+    [groupId, products]
+  );
 
   const deleteProduct = useCallback(async (id: string) => {
     if (!groupId) return;
@@ -151,6 +194,7 @@ export function useGroupProducts(groupId: string) {
     products,
     loading,
     addProduct,
+    updateProduct,
     toggleProduct,
     deleteProduct,
     refresh: fetchProducts,

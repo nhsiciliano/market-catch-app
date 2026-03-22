@@ -1,3 +1,4 @@
+import { memo, useCallback, useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import Animated, {
     FadeIn,
@@ -16,23 +17,38 @@ const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 interface ProductCardProps {
   product: Product;
   onToggle: (id: string) => void;
-  onDelete: (id: string) => void;
 }
 
-export function ProductCard({ product, onToggle, onDelete }: ProductCardProps) {
+function ProductCardComponent({ product, onToggle }: ProductCardProps) {
   const scale = useSharedValue(1);
+  const categoryColor = useMemo(
+    () => (product.category ? getCategoryColor(product.category) : null),
+    [product.category]
+  );
+  const categoryBadgeStyle = useMemo(
+    () => (categoryColor ? { backgroundColor: `${categoryColor}18` } : null),
+    [categoryColor]
+  );
+  const categoryTextStyle = useMemo(
+    () => (categoryColor ? { color: categoryColor } : null),
+    [categoryColor]
+  );
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: scale.value }],
+    transform: [{ scale: scale.get() }],
   }));
 
   const handlePressIn = () => {
-    scale.value = withSpring(0.97);
+    scale.set(withSpring(0.97));
   };
 
   const handlePressOut = () => {
-    scale.value = withSpring(1);
+    scale.set(withSpring(1));
   };
+
+  const handleToggle = useCallback(() => {
+    onToggle(product.id);
+  }, [onToggle, product.id]);
 
   return (
     <AnimatedPressable
@@ -40,10 +56,9 @@ export function ProductCard({ product, onToggle, onDelete }: ProductCardProps) {
       exiting={FadeOut.duration(200)}
       layout={Layout.springify()}
       style={[styles.card, animatedStyle]}
-      onPress={() => onToggle(product.id)}
+      onPress={handleToggle}
       onPressIn={handlePressIn}
       onPressOut={handlePressOut}
-      onLongPress={() => onDelete(product.id)}
     >
       {/* Checkbox */}
       <View
@@ -70,17 +85,17 @@ export function ProductCard({ product, onToggle, onDelete }: ProductCardProps) {
           {product.quantity && product.category ? (
             <Text style={styles.dot}>·</Text>
           ) : null}
-          {product.category ? (
+          {categoryColor ? (
             <View
               style={[
                 styles.categoryBadge,
-                { backgroundColor: getCategoryColor(product.category) + '18' },
+                categoryBadgeStyle,
               ]}
             >
               <Text
                 style={[
                   styles.categoryText,
-                  { color: getCategoryColor(product.category) },
+                  categoryTextStyle,
                 ]}
               >
                 {product.category}
@@ -92,6 +107,8 @@ export function ProductCard({ product, onToggle, onDelete }: ProductCardProps) {
     </AnimatedPressable>
   );
 }
+
+export const ProductCard = memo(ProductCardComponent);
 
 const styles = StyleSheet.create({
   card: {

@@ -1,16 +1,16 @@
 import { useRouter } from 'expo-router';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BorderRadius, BrandColors, Fonts, Shadows, Spacing } from '@/constants/theme';
@@ -25,7 +25,7 @@ export default function GroupsScreen() {
   const [submitting, setSubmitting] = useState(false);
   const [selectedGroupId, setSelectedGroupId] = useState<string | null>(null);
 
-  const handleCreateGroup = async () => {
+  const handleCreateGroup = useCallback(async () => {
     const name = groupName.trim();
     if (!name) return;
 
@@ -43,9 +43,9 @@ export default function GroupsScreen() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [createGroup, groupName]);
 
-  const handleJoinGroup = async () => {
+  const handleJoinGroup = useCallback(async () => {
     const code = inviteCode.trim();
     if (!code) return;
 
@@ -60,9 +60,9 @@ export default function GroupsScreen() {
     } finally {
       setSubmitting(false);
     }
-  };
+  }, [inviteCode, joinGroup]);
 
-  const handleShareCode = async (code: string) => {
+  const handleShareCode = useCallback(async (code: string) => {
     try {
       await Share.share({
         title: 'Invitacion a lista de compras',
@@ -72,116 +72,123 @@ export default function GroupsScreen() {
       console.error('Error sharing code:', error);
       Alert.alert('Error', 'No se pudo compartir el codigo.');
     }
-  };
+  }, []);
 
-  const handleOpenGroup = (groupId: string, name: string, code: string) => {
+  const handleOpenGroup = useCallback((groupId: string, name: string, code: string) => {
     router.push({
       pathname: '/group/[id]',
       params: { id: groupId, name, inviteCode: code },
     });
-  };
+  }, [router]);
+
+  const renderGroupItem = useCallback(
+    ({ item: group }: { item: (typeof groups)[number] }) => {
+      const isActive = group.id === selectedGroupId;
+
+      return (
+        <Pressable
+          style={[styles.groupCard, isActive && styles.groupCardActive]}
+          onPress={() => setSelectedGroupId(group.id)}
+        >
+          <View style={styles.groupHeaderRow}>
+            <Text style={styles.groupName}>{group.name}</Text>
+            {isActive && <Text style={styles.activeBadge}>Activa</Text>}
+          </View>
+          <Text style={styles.groupMeta}>
+            Codigo: {group.inviteCode} · {group.memberCount}{' '}
+            {group.memberCount === 1 ? 'miembro' : 'miembros'}
+          </Text>
+
+          <Pressable style={styles.secondaryButton} onPress={() => handleShareCode(group.inviteCode)}>
+            <Text style={styles.secondaryButtonText}>Compartir codigo</Text>
+          </Pressable>
+
+          <Pressable
+            style={styles.openButton}
+            onPress={() => handleOpenGroup(group.id, group.name, group.inviteCode)}
+          >
+            <Text style={styles.openButtonText}>Abrir lista</Text>
+          </Pressable>
+        </Pressable>
+      );
+    },
+    [handleOpenGroup, handleShareCode, selectedGroupId]
+  );
+
+  const keyExtractor = useCallback((item: (typeof groups)[number]) => item.id, []);
 
   return (
     <View style={[styles.container, { paddingTop: insets.top }]}> 
       <Text style={styles.title}>Grupos</Text>
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+      <FlashList
+        data={groups}
+        keyExtractor={keyExtractor}
         showsVerticalScrollIndicator={false}
-      >
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Crear lista colaborativa</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Ej: Casa / Oficina"
-            placeholderTextColor={BrandColors.textLight}
-            value={groupName}
-            onChangeText={setGroupName}
-            editable={!submitting}
-          />
-          <Pressable
-            style={[styles.primaryButton, (!groupName.trim() || submitting) && styles.buttonDisabled]}
-            onPress={handleCreateGroup}
-            disabled={!groupName.trim() || submitting}
-          >
-            <Text style={styles.primaryButtonText}>Crear lista</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.card}>
-          <Text style={styles.cardTitle}>Unirme con codigo</Text>
-          <TextInput
-            style={styles.input}
-            placeholder="Codigo de invitacion"
-            placeholderTextColor={BrandColors.textLight}
-            autoCapitalize="none"
-            value={inviteCode}
-            onChangeText={setInviteCode}
-            editable={!submitting}
-          />
-          <Pressable
-            style={[styles.primaryButton, (!inviteCode.trim() || submitting) && styles.buttonDisabled]}
-            onPress={handleJoinGroup}
-            disabled={!inviteCode.trim() || submitting}
-          >
-            <Text style={styles.primaryButtonText}>Unirme</Text>
-          </Pressable>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <Text style={styles.sectionTitle}>Mis listas</Text>
-        </View>
-
-        {loading ? (
-          <View style={styles.loadingState}>
-            <ActivityIndicator color={BrandColors.primary} />
-          </View>
-        ) : groups.length === 0 ? (
-          <View style={styles.emptyState}>
-            <Text style={styles.emptyIcon}>👥</Text>
-            <Text style={styles.emptyTitle}>Sin listas aun</Text>
-            <Text style={styles.emptySubtitle}>
-              Crea o unete a una lista para empezar a colaborar en tiempo real.
-            </Text>
-          </View>
-        ) : (
-          groups.map((group) => {
-            const isActive = group.id === selectedGroupId;
-
-            return (
+        contentContainerStyle={styles.listContent}
+        ListHeaderComponent={
+          <>
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Crear lista colaborativa</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Ej: Casa / Oficina"
+                placeholderTextColor={BrandColors.textLight}
+                value={groupName}
+                onChangeText={setGroupName}
+                editable={!submitting}
+              />
               <Pressable
-                key={group.id}
-                style={[styles.groupCard, isActive && styles.groupCardActive]}
-                onPress={() => setSelectedGroupId(group.id)}
+                style={[styles.primaryButton, (!groupName.trim() || submitting) && styles.buttonDisabled]}
+                onPress={handleCreateGroup}
+                disabled={!groupName.trim() || submitting}
               >
-                <View style={styles.groupHeaderRow}>
-                  <Text style={styles.groupName}>{group.name}</Text>
-                  {isActive && <Text style={styles.activeBadge}>Activa</Text>}
-                </View>
-                <Text style={styles.groupMeta}>
-                  Codigo: {group.inviteCode} · {group.memberCount}{' '}
-                  {group.memberCount === 1 ? 'miembro' : 'miembros'}
-                </Text>
-
-                <Pressable
-                  style={styles.secondaryButton}
-                  onPress={() => handleShareCode(group.inviteCode)}
-                >
-                  <Text style={styles.secondaryButtonText}>Compartir codigo</Text>
-                </Pressable>
-
-                <Pressable
-                  style={styles.openButton}
-                  onPress={() => handleOpenGroup(group.id, group.name, group.inviteCode)}
-                >
-                  <Text style={styles.openButtonText}>Abrir lista</Text>
-                </Pressable>
+                <Text style={styles.primaryButtonText}>Crear lista</Text>
               </Pressable>
-            );
-          })
-        )}
-      </ScrollView>
+            </View>
+
+            <View style={styles.card}>
+              <Text style={styles.cardTitle}>Unirme con codigo</Text>
+              <TextInput
+                style={styles.input}
+                placeholder="Codigo de invitacion"
+                placeholderTextColor={BrandColors.textLight}
+                autoCapitalize="none"
+                value={inviteCode}
+                onChangeText={setInviteCode}
+                editable={!submitting}
+              />
+              <Pressable
+                style={[styles.primaryButton, (!inviteCode.trim() || submitting) && styles.buttonDisabled]}
+                onPress={handleJoinGroup}
+                disabled={!inviteCode.trim() || submitting}
+              >
+                <Text style={styles.primaryButtonText}>Unirme</Text>
+              </Pressable>
+            </View>
+
+            <View style={styles.sectionHeader}>
+              <Text style={styles.sectionTitle}>Mis listas</Text>
+            </View>
+          </>
+        }
+        renderItem={renderGroupItem}
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.loadingState}>
+              <ActivityIndicator color={BrandColors.primary} />
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              <Text style={styles.emptyIcon}>👥</Text>
+              <Text style={styles.emptyTitle}>Sin listas aun</Text>
+              <Text style={styles.emptySubtitle}>
+                Crea o unete a una lista para empezar a colaborar en tiempo real.
+              </Text>
+            </View>
+          )
+        }
+      />
     </View>
   );
 }
@@ -199,10 +206,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
     paddingVertical: Spacing.lg,
   },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
+  listContent: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: Spacing.xxl,
     gap: Spacing.md,

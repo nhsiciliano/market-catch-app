@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -7,7 +6,6 @@ import { BorderRadius, BrandColors, Fonts, Spacing } from '@/constants/theme';
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
-  const router = useRouter();
 
   const handleLogout = async () => {
     try {

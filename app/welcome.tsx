@@ -28,15 +28,15 @@ export default function WelcomeScreen() {
   };
 
   const animatedButtonStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: buttonScale.value }],
+    transform: [{ scale: buttonScale.get() }],
   }));
 
   const onPressIn = () => {
-    buttonScale.value = withSpring(0.96);
+    buttonScale.set(withSpring(0.96));
   };
 
   const onPressOut = () => {
-    buttonScale.value = withSpring(1);
+    buttonScale.set(withSpring(1));
   };
 
   return (

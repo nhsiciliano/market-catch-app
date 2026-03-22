@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Keyboard,
   KeyboardAvoidingView,
@@ -16,27 +16,45 @@ import Animated, { FadeIn, SlideInDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { BorderRadius, BrandColors, Fonts, Shadows, Spacing } from '@/constants/theme';
-import { CATEGORIES, Product } from '@/types/product';
+import { CATEGORIES, ProductDraft } from '@/types/product';
 
 interface AddProductModalProps {
   visible: boolean;
   onClose: () => void;
-  onAdd: (product: Omit<Product, 'id' | 'inCart' | 'createdAt'>) => void;
+  onSubmit: (product: ProductDraft) => void;
+  initialValues?: ProductDraft | null;
+  mode?: 'create' | 'edit';
 }
 
-export function AddProductModal({ visible, onClose, onAdd }: AddProductModalProps) {
+export function AddProductModal({
+  visible,
+  onClose,
+  onSubmit,
+  initialValues,
+  mode = 'create',
+}: AddProductModalProps) {
   const insets = useSafeAreaInsets();
   const [name, setName] = useState('');
   const [quantity, setQuantity] = useState('');
   const [selectedCategory, setSelectedCategory] = useState<string | undefined>();
   const quantityRef = useRef<TextInput>(null);
 
+  useEffect(() => {
+    if (!visible) {
+      return;
+    }
+
+    setName(initialValues?.name ?? '');
+    setQuantity(initialValues?.quantity ?? '');
+    setSelectedCategory(initialValues?.category);
+  }, [initialValues, visible]);
+
   const canAdd = name.trim().length > 0;
 
   const handleAdd = () => {
     if (!canAdd) return;
 
-    onAdd({
+    onSubmit({
       name: name.trim(),
       quantity: quantity.trim() || undefined,
       category: selectedCategory,
@@ -79,11 +97,14 @@ export function AddProductModal({ visible, onClose, onAdd }: AddProductModalProp
                 {/* Handle */}
                 <View style={styles.handleBar} />
 
-                <Text style={styles.title}>Agregar producto</Text>
+                <Text style={styles.title}>
+                  {mode === 'edit' ? 'Editar producto' : 'Agregar producto'}
+                </Text>
 
                 <ScrollView
                   showsVerticalScrollIndicator={false}
                   keyboardShouldPersistTaps="handled"
+                  contentInsetAdjustmentBehavior="always"
                   bounces={false}
                 >
                   {/* Name Input */}
@@ -159,7 +180,9 @@ export function AddProductModal({ visible, onClose, onAdd }: AddProductModalProp
                   onPress={handleAdd}
                   disabled={!canAdd}
                 >
-                  <Text style={styles.addButtonText}>Agregar a la lista</Text>
+                  <Text style={styles.addButtonText}>
+                    {mode === 'edit' ? 'Guardar cambios' : 'Agregar a la lista'}
+                  </Text>
                 </Pressable>
               </Animated.View>
             </TouchableWithoutFeedback>

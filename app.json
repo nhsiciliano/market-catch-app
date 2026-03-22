@@ -4,7 +4,7 @@
     "slug": "market-catch",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/icon.png",
+    "icon": "./assets/images/basket-icon.png",
     "scheme": "marketcatch",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -43,6 +43,13 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "6b78480b-d7fc-451a-ba1c-0a3a2d8da34d"
+      }
+    },
+    "owner": "nhsiciliano"
   }
 }

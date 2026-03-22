@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import Animated, {
   FadeInDown,
   useAnimatedStyle,
@@ -18,9 +18,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddProductModal } from '@/components/add-product-modal';
 import { ProductCard } from '@/components/product-card';
+import { SwipeableProductRow } from '@/components/swipeable-product-row';
 import { supabase } from '@/constants/supabase';
 import { BorderRadius, BrandColors, Fonts, Shadows, Spacing } from '@/constants/theme';
 import { useProducts } from '@/hooks/use-products';
+import { Product } from '@/types/product';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -29,9 +31,10 @@ export default function ListsScreen() {
   const [userEmail, setUserEmail] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'pendientes' | 'canasta'>('pendientes');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const fabScale = useSharedValue(1);
 
-  const { products, loading, addProduct, toggleProduct, deleteProduct } = useProducts();
+  const { products, loading, addProduct, updateProduct, toggleProduct, deleteProduct } = useProducts();
 
   useEffect(() => {
     supabase.auth.getUser().then(({ data: { user } }) => {
@@ -45,13 +48,32 @@ export default function ListsScreen() {
   const currentItems = activeTab === 'pendientes' ? pendientes : enCanasta;
 
   // Add product via hook
-  const handleAddProduct = async (data: Parameters<typeof addProduct>[0]) => {
-    await addProduct(data);
+  const handleAddProduct = useCallback(
+    async (data: Parameters<typeof addProduct>[0]) => {
+      if (editingProduct) {
+        await updateProduct(editingProduct.id, data);
+      } else {
+        await addProduct(data);
+      }
+
+      setEditingProduct(null);
+      setShowAddModal(false);
+    },
+    [addProduct, editingProduct, updateProduct]
+  );
+
+  const handleCloseModal = useCallback(() => {
+    setEditingProduct(null);
     setShowAddModal(false);
-  };
+  }, []);
+
+  const handleEdit = useCallback((product: Product) => {
+    setEditingProduct(product);
+    setShowAddModal(true);
+  }, []);
 
   // Delete with confirmation
-  const handleDelete = (id: string) => {
+  const handleDelete = useCallback((id: string) => {
     Alert.alert(
       'Eliminar producto',
       '¿Estas seguro de que quieres eliminar este producto?',
@@ -64,11 +86,26 @@ export default function ListsScreen() {
         },
       ]
     );
-  };
+  }, [deleteProduct]);
+
+  const renderProductItem = useCallback(
+    ({ item }: { item: (typeof currentItems)[number] }) => (
+      <SwipeableProductRow
+        canEdit={!item.inCart}
+        onEdit={!item.inCart ? () => handleEdit(item) : undefined}
+        onDelete={() => handleDelete(item.id)}
+      >
+        <ProductCard product={item} onToggle={toggleProduct} />
+      </SwipeableProductRow>
+    ),
+    [handleDelete, handleEdit, toggleProduct]
+  );
+
+  const keyExtractor = useCallback((item: (typeof currentItems)[number]) => item.id, []);
 
   // FAB animation
   const fabAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: fabScale.value }],
+    transform: [{ scale: fabScale.get() }],
   }));
 
   return (
@@ -141,54 +178,54 @@ export default function ListsScreen() {
       )}
 
       {/* Product List */}
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+      <FlashList
+        data={loading ? [] : currentItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderProductItem}
         showsVerticalScrollIndicator={false}
-      >
-        {loading ? (
-          <View style={styles.emptyState}>
-            <ActivityIndicator size="large" color={BrandColors.primary} />
-            <Text style={styles.loadingText}>Cargando productos...</Text>
-          </View>
-        ) : currentItems.length > 0 ? (
-          currentItems.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onToggle={toggleProduct}
-              onDelete={handleDelete}
-            />
-          ))
-        ) : (
-          <View style={styles.emptyState}>
-            {activeTab === 'pendientes' ? (
-              <>
-                <Text style={styles.emptyIcon}>🛒</Text>
-                <Text style={styles.emptyTitle}>No hay productos pendientes</Text>
-                <Text style={styles.emptySubtitle}>
-                  Toca el boton + para agregar productos a tu lista
-                </Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.emptyIcon}>✅</Text>
-                <Text style={styles.emptyTitle}>Tu canasta esta vacia</Text>
-                <Text style={styles.emptySubtitle}>
-                  Toca un producto pendiente para moverlo a tu canasta
-                </Text>
-              </>
-            )}
-          </View>
-        )}
-      </ScrollView>
+        contentContainerStyle={[
+          styles.listContent,
+          (loading || currentItems.length === 0) && styles.listContentEmpty,
+        ]}
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.emptyState}>
+              <ActivityIndicator size="large" color={BrandColors.primary} />
+              <Text style={styles.loadingText}>Cargando productos...</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              {activeTab === 'pendientes' ? (
+                <>
+                  <Text style={styles.emptyIcon}>🛒</Text>
+                  <Text style={styles.emptyTitle}>No hay productos pendientes</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Toca el boton + para agregar productos a tu lista
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.emptyIcon}>✅</Text>
+                  <Text style={styles.emptyTitle}>Tu canasta esta vacia</Text>
+                  <Text style={styles.emptySubtitle}>
+                    Toca un producto pendiente para moverlo a tu canasta
+                  </Text>
+                </>
+              )}
+            </View>
+          )
+        }
+      />
 
       {/* FAB */}
       <AnimatedPressable
         style={[styles.fab, fabAnimatedStyle]}
-        onPress={() => setShowAddModal(true)}
-        onPressIn={() => { fabScale.value = withSpring(0.9); }}
-        onPressOut={() => { fabScale.value = withSpring(1); }}
+        onPress={() => {
+          setEditingProduct(null);
+          setShowAddModal(true);
+        }}
+        onPressIn={() => { fabScale.set(withSpring(0.9)); }}
+        onPressOut={() => { fabScale.set(withSpring(1)); }}
       >
         <Text style={styles.fabIcon}>+</Text>
       </AnimatedPressable>
@@ -196,8 +233,10 @@ export default function ListsScreen() {
       {/* Add Product Modal */}
       <AddProductModal
         visible={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onAdd={handleAddProduct}
+        onClose={handleCloseModal}
+        onSubmit={handleAddProduct}
+        initialValues={editingProduct}
+        mode={editingProduct ? 'edit' : 'create'}
       />
     </View>
   );
@@ -323,13 +362,12 @@ const styles = StyleSheet.create({
     color: BrandColors.textSecondary,
     letterSpacing: 0.5,
   },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
+  listContent: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: 100,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
   },
   emptyState: {
     flex: 1,

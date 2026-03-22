@@ -1,15 +1,15 @@
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   Share,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { FlashList } from '@shopify/flash-list';
 import Animated, {
   FadeInDown,
   useAnimatedStyle,
@@ -20,9 +20,11 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { AddProductModal } from '@/components/add-product-modal';
 import { ProductCard } from '@/components/product-card';
+import { SwipeableProductRow } from '@/components/swipeable-product-row';
 import { BorderRadius, BrandColors, Fonts, Shadows, Spacing } from '@/constants/theme';
 import { useGroupProducts } from '@/hooks/use-group-products';
 import { useGroups } from '@/hooks/use-groups';
+import { Product } from '@/types/product';
 
 const AnimatedPressable = Animated.createAnimatedComponent(Pressable);
 
@@ -32,6 +34,7 @@ export default function GroupListScreen() {
   const params = useLocalSearchParams<{ id: string; name?: string; inviteCode?: string }>();
   const [activeTab, setActiveTab] = useState<'pendientes' | 'canasta'>('pendientes');
   const [showAddModal, setShowAddModal] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const fabScale = useSharedValue(1);
   const { groups } = useGroups();
 
@@ -60,6 +63,7 @@ export default function GroupListScreen() {
     products,
     loading,
     addProduct,
+    updateProduct,
     toggleProduct,
     deleteProduct,
   } = useGroupProducts(groupId);
@@ -68,12 +72,31 @@ export default function GroupListScreen() {
   const enCanasta = products.filter((product) => product.inCart);
   const currentItems = activeTab === 'pendientes' ? pendientes : enCanasta;
 
-  const handleAddProduct = async (data: Parameters<typeof addProduct>[0]) => {
-    await addProduct(data);
-    setShowAddModal(false);
-  };
+  const handleAddProduct = useCallback(
+    async (data: Parameters<typeof addProduct>[0]) => {
+      if (editingProduct) {
+        await updateProduct(editingProduct.id, data);
+      } else {
+        await addProduct(data);
+      }
 
-  const handleDelete = (id: string) => {
+      setEditingProduct(null);
+      setShowAddModal(false);
+    },
+    [addProduct, editingProduct, updateProduct]
+  );
+
+  const handleCloseModal = useCallback(() => {
+    setEditingProduct(null);
+    setShowAddModal(false);
+  }, []);
+
+  const handleEdit = useCallback((product: Product) => {
+    setEditingProduct(product);
+    setShowAddModal(true);
+  }, []);
+
+  const handleDelete = useCallback((id: string) => {
     Alert.alert(
       'Eliminar producto',
       'Estas seguro de que quieres eliminar este producto?',
@@ -86,9 +109,9 @@ export default function GroupListScreen() {
         },
       ]
     );
-  };
+  }, [deleteProduct]);
 
-  const handleShareCode = async () => {
+  const handleShareCode = useCallback(async () => {
     if (!group?.inviteCode) return;
 
     try {
@@ -100,10 +123,25 @@ export default function GroupListScreen() {
       console.error('Error sharing group code:', error);
       Alert.alert('Error', 'No se pudo compartir el codigo.');
     }
-  };
+  }, [group?.inviteCode]);
+
+  const renderProductItem = useCallback(
+    ({ item }: { item: (typeof currentItems)[number] }) => (
+      <SwipeableProductRow
+        canEdit={!item.inCart}
+        onEdit={!item.inCart ? () => handleEdit(item) : undefined}
+        onDelete={() => handleDelete(item.id)}
+      >
+        <ProductCard product={item} onToggle={toggleProduct} />
+      </SwipeableProductRow>
+    ),
+    [handleDelete, handleEdit, toggleProduct]
+  );
+
+  const keyExtractor = useCallback((item: (typeof currentItems)[number]) => item.id, []);
 
   const fabAnimatedStyle = useAnimatedStyle(() => ({
-    transform: [{ scale: fabScale.value }],
+    transform: [{ scale: fabScale.get() }],
   }));
 
   if (!groupId) {
@@ -169,52 +207,52 @@ export default function GroupListScreen() {
         </View>
       )}
 
-      <ScrollView
-        style={styles.scrollView}
-        contentContainerStyle={styles.scrollContent}
+      <FlashList
+        data={loading ? [] : currentItems}
+        keyExtractor={keyExtractor}
+        renderItem={renderProductItem}
         showsVerticalScrollIndicator={false}
-      >
-        {loading ? (
-          <View style={styles.emptyState}>
-            <ActivityIndicator size="large" color={BrandColors.primary} />
-            <Text style={styles.loadingText}>Cargando productos...</Text>
-          </View>
-        ) : currentItems.length > 0 ? (
-          currentItems.map((product) => (
-            <ProductCard
-              key={product.id}
-              product={product}
-              onToggle={toggleProduct}
-              onDelete={handleDelete}
-            />
-          ))
-        ) : (
-          <View style={styles.emptyState}>
-            {activeTab === 'pendientes' ? (
-              <>
-                <Text style={styles.emptyIcon}>🛒</Text>
-                <Text style={styles.emptyTitle}>No hay productos pendientes</Text>
-                <Text style={styles.emptySubtitle}>Toca el boton + para agregar productos a la lista.</Text>
-              </>
-            ) : (
-              <>
-                <Text style={styles.emptyIcon}>✅</Text>
-                <Text style={styles.emptyTitle}>Tu canasta esta vacia</Text>
-                <Text style={styles.emptySubtitle}>Toca un producto pendiente para moverlo a tu canasta.</Text>
-              </>
-            )}
-          </View>
-        )}
-      </ScrollView>
+        contentContainerStyle={[
+          styles.listContent,
+          (loading || currentItems.length === 0) && styles.listContentEmpty,
+        ]}
+        ListEmptyComponent={
+          loading ? (
+            <View style={styles.emptyState}>
+              <ActivityIndicator size="large" color={BrandColors.primary} />
+              <Text style={styles.loadingText}>Cargando productos...</Text>
+            </View>
+          ) : (
+            <View style={styles.emptyState}>
+              {activeTab === 'pendientes' ? (
+                <>
+                  <Text style={styles.emptyIcon}>🛒</Text>
+                  <Text style={styles.emptyTitle}>No hay productos pendientes</Text>
+                  <Text style={styles.emptySubtitle}>Toca el boton + para agregar productos a la lista.</Text>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.emptyIcon}>✅</Text>
+                  <Text style={styles.emptyTitle}>Tu canasta esta vacia</Text>
+                  <Text style={styles.emptySubtitle}>Toca un producto pendiente para moverlo a tu canasta.</Text>
+                </>
+              )}
+            </View>
+          )
+        }
+      />
 
       <AnimatedPressable
         style={[styles.fab, fabAnimatedStyle]}
-        onPress={() => setShowAddModal(true)}
+        onPress={() => {
+          setEditingProduct(null);
+          setShowAddModal(true);
+        }}
         onPressIn={() => {
-          fabScale.value = withSpring(0.9);
+          fabScale.set(withSpring(0.9));
         }}
         onPressOut={() => {
-          fabScale.value = withSpring(1);
+          fabScale.set(withSpring(1));
         }}
       >
         <Text style={styles.fabIcon}>+</Text>
@@ -222,8 +260,10 @@ export default function GroupListScreen() {
 
       <AddProductModal
         visible={showAddModal}
-        onClose={() => setShowAddModal(false)}
-        onAdd={handleAddProduct}
+        onClose={handleCloseModal}
+        onSubmit={handleAddProduct}
+        initialValues={editingProduct}
+        mode={editingProduct ? 'edit' : 'create'}
       />
     </View>
   );
@@ -356,13 +396,12 @@ const styles = StyleSheet.create({
     color: BrandColors.textSecondary,
     letterSpacing: 0.5,
   },
-  scrollView: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
+  listContent: {
     paddingHorizontal: Spacing.lg,
     paddingBottom: 100,
+  },
+  listContentEmpty: {
+    flexGrow: 1,
   },
   emptyState: {
     flex: 1,
