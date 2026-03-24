@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "market-catch",
+    "name": "Market Catch",
     "slug": "market-catch",
     "version": "1.0.0",
     "orientation": "portrait",
@@ -9,7 +9,11 @@
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
-      "supportsTablet": true
+      "supportsTablet": true,
+      "bundleIdentifier": "com.nhsiciliano.marketcatch",
+      "config": {
+        "usesNonExemptEncryption": false
+      }
     },
     "android": {
       "adaptiveIcon": {
@@ -31,11 +35,11 @@
         "expo-splash-screen",
         {
           "image": "./assets/images/splash-icon.png",
-          "imageWidth": 240,
+          "imageWidth": 280,
           "resizeMode": "contain",
-          "backgroundColor": "#F8FCFA",
+          "backgroundColor": "#EAF7EE",
           "dark": {
-            "backgroundColor": "#F8FCFA"
+            "backgroundColor": "#EAF7EE"
           }
         }
       ]

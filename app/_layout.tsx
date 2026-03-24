@@ -1,11 +1,11 @@
 import { DarkTheme, DefaultTheme, ThemeProvider } from '@react-navigation/native';
 import { Image } from 'expo-image';
+import * as SplashScreen from 'expo-splash-screen';
 import { Stack, useRouter } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
-import Animated, { FadeIn, useAnimatedStyle, useSharedValue, withRepeat, withSequence, withTiming } from 'react-native-reanimated';
 
 import { supabase } from '@/constants/supabase';
 import { BorderRadius, BrandColors, Fonts, Shadows, Spacing } from '@/constants/theme';
@@ -15,37 +15,54 @@ export const unstable_settings = {
   initialRouteName: 'welcome',
 };
 
+SplashScreen.preventAutoHideAsync().catch(() => {
+  // Splash can already be controlled by the runtime.
+});
+
 export default function RootLayout() {
   const colorScheme = useColorScheme();
   const router = useRouter();
   const [isAuthReady, setIsAuthReady] = useState(false);
-  const pulse = useSharedValue(0.65);
-  const pulseStyle = useAnimatedStyle(() => ({
-    opacity: pulse.get(),
-    transform: [{ scale: 0.96 + pulse.get() * 0.04 }],
-  }));
+  const [initialRoute, setInitialRoute] = useState<'/welcome' | '/(tabs)' | null>(null);
+  const [isSplashHidden, setIsSplashHidden] = useState(false);
 
-  useEffect(() => {
-    pulse.set(
-      withRepeat(
-        withSequence(withTiming(1, { duration: 700 }), withTiming(0.65, { duration: 700 })),
-        -1,
-        false
-      )
-    );
-  }, [pulse]);
+  const hideSplash = useCallback(async () => {
+    if (!isAuthReady || isSplashHidden) {
+      return;
+    }
+
+    await SplashScreen.hideAsync().catch(() => {
+      // Ignore hide race conditions during development reloads.
+    });
+
+    setIsSplashHidden(true);
+  }, [isAuthReady, isSplashHidden]);
+
+  const handleRootLayout = useCallback(() => {
+    hideSplash().catch(() => {
+      // Ignore layout-related splash timing issues.
+    });
+  }, [hideSplash]);
 
   useEffect(() => {
     let isMounted = true;
+    let hasResolvedInitialRoute = false;
+
+    const finishBootstrap = async (nextRoute: '/welcome' | '/(tabs)') => {
+      if (!isMounted) {
+        return;
+      }
+
+      setInitialRoute(nextRoute);
+      setIsAuthReady(true);
+    };
 
     const routeFromSession = async () => {
       const { data: { session } } = await supabase.auth.getSession();
 
       if (!session?.user) {
-        if (isMounted) {
-          router.replace('/welcome');
-          setIsAuthReady(true);
-        }
+        hasResolvedInitialRoute = true;
+        await finishBootstrap('/welcome');
         return;
       }
 
@@ -53,44 +70,38 @@ export default function RootLayout() {
 
       if (error || !user) {
         await supabase.auth.signOut();
-
-        if (isMounted) {
-          router.replace('/welcome');
-          setIsAuthReady(true);
-        }
+        hasResolvedInitialRoute = true;
+        await finishBootstrap('/welcome');
         return;
       }
 
-      if (isMounted) {
-        router.replace('/(tabs)');
-        setIsAuthReady(true);
-      }
+      hasResolvedInitialRoute = true;
+      await finishBootstrap('/(tabs)');
     };
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
+      async (event, session) => {
         if (!isMounted) {
           return;
         }
 
-        if ((event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') && session?.user) {
+        if (!hasResolvedInitialRoute) {
+          return;
+        }
+
+        if (event === 'SIGNED_IN' && session?.user) {
           router.replace('/(tabs)');
         } else if (event === 'SIGNED_OUT') {
           router.replace('/welcome');
         }
-
-        setIsAuthReady(true);
       }
     );
 
     routeFromSession().catch(async (error) => {
       console.error('Error restoring auth session:', error);
       await supabase.auth.signOut();
-
-      if (isMounted) {
-        router.replace('/welcome');
-        setIsAuthReady(true);
-      }
+      hasResolvedInitialRoute = true;
+      await finishBootstrap('/welcome');
     });
 
     return () => {
@@ -99,11 +110,19 @@ export default function RootLayout() {
     };
   }, [router]);
 
+  useEffect(() => {
+    if (!isAuthReady || !initialRoute) {
+      return;
+    }
+
+    router.replace(initialRoute);
+  }, [initialRoute, isAuthReady, router]);
+
   if (!isAuthReady) {
     return (
       <View style={styles.loadingContainer}>
-        <Animated.View entering={FadeIn.duration(250)} style={styles.loadingContent}>
-          <Animated.View style={[styles.logoShell, pulseStyle]}>
+        <View style={styles.loadingContent}>
+          <View style={styles.logoShell}>
             <View style={styles.logoHalo} />
             <View style={styles.logoCard}>
               <Image
@@ -112,23 +131,22 @@ export default function RootLayout() {
                 contentFit="contain"
               />
             </View>
-          </Animated.View>
-
+          </View>
           <Text style={styles.loadingTitle}>Market Catch</Text>
           <Text style={styles.loadingSubtitle}>Organiza tus compras.</Text>
 
           <View style={styles.loadingDots}>
-            <Animated.View style={[styles.dot, pulseStyle]} />
-            <Animated.View style={[styles.dot, styles.dotSecondary, pulseStyle]} />
-            <Animated.View style={[styles.dot, styles.dotTertiary, pulseStyle]} />
+            <View style={[styles.dot, styles.dotPrimary]} />
+            <View style={[styles.dot, styles.dotSecondary]} />
+            <View style={[styles.dot, styles.dotTertiary]} />
           </View>
-        </Animated.View>
+        </View>
       </View>
     );
   }
 
   return (
-    <GestureHandlerRootView style={styles.root}>
+    <GestureHandlerRootView style={styles.root} onLayout={handleRootLayout}>
       <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
         <Stack screenOptions={{ headerShown: false }}>
           <Stack.Screen name="welcome" />
@@ -151,7 +169,7 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: BrandColors.background,
+    backgroundColor: '#EDF8F1',
   },
   loadingContent: {
     alignItems: 'center',
@@ -164,14 +182,14 @@ const styles = StyleSheet.create({
   },
   logoHalo: {
     position: 'absolute',
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: 'rgba(94, 213, 168, 0.12)',
+    width: 188,
+    height: 188,
+    borderRadius: 94,
+    backgroundColor: 'rgba(94, 213, 168, 0.18)',
   },
   logoCard: {
-    width: 124,
-    height: 124,
+    width: 132,
+    height: 132,
     borderRadius: BorderRadius.xl,
     backgroundColor: BrandColors.white,
     alignItems: 'center',
@@ -179,8 +197,8 @@ const styles = StyleSheet.create({
     ...Shadows.card,
   },
   logoImage: {
-    width: 76,
-    height: 76,
+    width: 84,
+    height: 84,
   },
   loadingTitle: {
     fontFamily: Fonts.sans,
@@ -204,6 +222,9 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+    opacity: 0.9,
+  },
+  dotPrimary: {
     backgroundColor: BrandColors.primary,
   },
   dotSecondary: {
